@@ -8,6 +8,7 @@
   :root { --line:#d7dce3; --ink:#1f2933; --muted:#6b7280;
           --blue:#1d4ed8; --red:#b91c1c; --amber:#92400e; --green:#166534; }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin:0; font-family: "Noto Sans CJK SC","PingFang SC","Microsoft YaHei",
          system-ui,sans-serif; color:var(--ink); background:#f3f5f8; line-height:1.5; }
   header { background:#10243e; color:#fff; padding:18px 24px; }
@@ -41,12 +42,14 @@
   .result.ok { background:#ecfdf3; border:1px solid #86efac; }
   .result.review { background:#fffbeb; border:1px solid #fcd34d; }
   .result.conflict, .result.error { background:#fef2f2; border:1px solid #fca5a5; }
+  .result.stale { background:#eef2ff; border:1px solid #c7d2fe; }
   .result h2 { margin:0 0 8px; font-size:17px; border:0; }
   .badge { display:inline-block; padding:2px 10px; border-radius:999px;
            font-size:12px; font-weight:600; margin-left:8px; vertical-align:middle; }
   .badge.ok { background:#bbf7d0; color:var(--green); }
   .badge.review { background:#fde68a; color:var(--amber); }
   .badge.conflict, .badge.error { background:#fecaca; color:var(--red); }
+  .badge.stale { background:#c7d2fe; color:#3730a3; }
   .big-score { font-size:22px; font-weight:700; }
   ul.err { margin:8px 0 0; padding-left:20px; color:var(--red); }
   ul.err li { margin:3px 0; }
@@ -76,7 +79,7 @@
           {% for i in range(1,7) %}
           <div>
             <div class="pos">{{ i }}号位</div>
-            <input type="text" name="expected_{{ i }}" autocomplete="off"
+            <input type="text" name="expected_{{ i }}" id="expected_{{ i }}" autocomplete="off"
                    value="{{ form.expected_order[i-1] if form else '' }}">
           </div>
           {% endfor %}
@@ -103,10 +106,10 @@
       <div>
         <label>片段起始比分（本队 : 对方）</label>
         <div class="score-line">
-          <input type="number" min="0" max="23" name="start_our"
+          <input type="number" min="0" max="23" name="start_our" id="start_our"
                  value="{{ form.start_our if form and form.start_our is not none else '' }}">
           <span>:</span>
-          <input type="number" min="0" max="23" name="start_opp"
+          <input type="number" min="0" max="23" name="start_opp" id="start_opp"
                  value="{{ form.start_opp if form and form.start_opp is not none else '' }}">
         </div>
       </div>
@@ -122,7 +125,7 @@
       </div>
       <div>
         <label>首球发球方</label>
-        <select name="first_server">
+        <select name="first_server" id="first_server">
           <option value="">请选择</option>
           <option value="our" {{ 'selected' if form and form.first_server == 'our' }}>本队</option>
           <option value="opp" {{ 'selected' if form and form.first_server == 'opp' }}>对方</option>
@@ -132,6 +135,9 @@
     <p class="muted" style="margin-top:10px">
       逐球行数按起止比分差自动生成（点“按比分生成回合行”）；未知胜方/发球员留空即可。
       <button type="button" class="btn btn-ghost" id="regen-btn">按比分生成回合行</button>
+      <br>调整截止比分反复生成时，<strong>暂时移出表格的球号线索会按原球号在本标签页内保留</strong>
+      （提交刷新后也不丢），重新拉长即按球号补回；当前录入与最近一次提交核对的录入不符时，
+      上次结论自动收起，改回原值即自动恢复显示，无须再提交。每次核对只包含当前表格范围内的回合。
     </p>
   </section>
 
@@ -145,7 +151,7 @@
         </thead>
         <tbody id="rally-body">
         {% for row in rally_rows %}
-          <tr>
+          <tr data-ball="{{ loop.index }}">
             <td>{{ loop.index }}</td>
             <td>
               <select name="winner_{{ loop.index }}">
@@ -169,7 +175,7 @@
   <section class="card">
     <h2>四、叫停球（错发叫停，本球不计原分）</h2>
     <label>叫停球本队发球员（实际看到的人；可留空）</label>
-    <input type="text" list="player-list" name="stoppage_server" style="max-width:300px"
+    <input type="text" list="player-list" name="stoppage_server" id="stoppage_server" style="max-width:300px"
            autocomplete="off" value="{{ form.stoppage_server if form else '' }}">
     <datalist id="player-list">
       {% for name in player_names %}{% if name %}<option value="{{ name }}">{% endif %}{% endfor %}
@@ -180,7 +186,18 @@
 </form>
 
 {% if result %}
-<section class="result {{ result.status }}" style="margin-top:24px">
+<script id="last-submit-snapshot" type="application/json">{{ form | tojson }}</script>
+{% endif %}
+
+<div id="stale-notice" class="result stale" hidden>
+  <h2>上次核对结论已收起 <span class="badge stale">录入与最近提交不一致</span></h2>
+  <p>当前录入与<strong>最近一次提交核对</strong>的内容已不一致，为避免继续挂着过期的改判比分，
+     上次结论已自动收起。把比分与各球线索改回那次提交时的原值（或把片段重新生成回相同范围），
+     结论会<strong>自动恢复显示，无须再次提交</strong>；也可以直接点“核对并给出结论”按当前录入重新核对。</p>
+</div>
+
+{% if result %}
+<section class="result {{ result.status }}" id="result-panel" style="margin-top:24px">
   <h2>核对结论
     {% if result.status == 'ok' %}<span class="badge ok">可改判</span>
     {% elif result.status == 'review' %}<span class="badge review">待复核</span>
@@ -257,76 +274,320 @@
 
 <script>
 (function () {
-  function intVal(id) {
-    var el = document.getElementById(id);
-    var v = parseInt((el.value || '').trim(), 10);
-    return isNaN(v) ? null : v;
+  'use strict';
+
+  /*
+   * 撤分核对页前端状态修复：
+   * 1) clueStore 以“原球号”为键保存每个回合的胜方/发球员线索；
+   *    重新生成行数时先收编当前表格，再按球号回填，被移出范围的球不删除。
+   * 2) 线索仓库持久化到 sessionStorage（同一标签页、POST 刷新后仍在），
+   *    并以片段稳定指纹（两份轮序 + 起始比分 + 首球发球方）隔离不同片段。
+   * 3) 最近一次提交的完整录入以 JSON 岛内嵌页面；当前录入与其规范化快照
+   *    不一致时收起结论面板并显示提示，恢复一致即自动还原，无需再提交。
+   */
+  var STORE_KEY = 'volley-withdraw-check:clue-store:v1';
+  var MAX_ROWS = 40;
+
+  var form = document.getElementById('main-form');
+  var body = document.getElementById('rally-body');
+  var rowCountInput = document.getElementById('row_count');
+  var playerDatalist = document.getElementById('player-list');
+  var regenBtn = document.getElementById('regen-btn');
+  var resultPanel = document.getElementById('result-panel');
+  var staleNotice = document.getElementById('stale-notice');
+  var snapshotNode = document.getElementById('last-submit-snapshot');
+
+  function $all(selector, root) {
+    return Array.prototype.slice.call((root || document).querySelectorAll(selector));
   }
-  function playerOptions() {
+
+  function fieldValue(name) {
+    var el = form.querySelector('[name="' + name + '"]');
+    return el ? String(el.value || '').trim() : '';
+  }
+
+  function scoreInt(id) {
+    var el = document.getElementById(id);
+    var raw = el ? String(el.value || '').trim() : '';
+    if (raw === '') return null;
+    var n = parseInt(raw, 10);
+    return isNaN(n) ? null : n;
+  }
+
+  // 与后端 routes._to_int 同口径：仅接受纯整数串，其余视为空/非法
+  function toIntOrNull(raw) {
+    var v = String(raw == null ? '' : raw).trim();
+    if (v === '') return null;
+    if (/^[+-]?\d+$/.test(v)) return parseInt(v, 10);
+    return null;
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /* ---------------- 球号线索仓库（按原球号留存） ---------------- */
+  var clueStore = {};
+
+  // 同一片段的稳定身份：轮序名单、起始比分、首球发球方。
+  // 截止比分只是当前核对范围的边界，调整它不应更换仓库。
+  function fragmentFingerprint() {
+    var parts = [];
+    ['expected_order', 'actual_order'].forEach(function (prefix) {
+      for (var i = 1; i <= 6; i++) parts.push(fieldValue(prefix + '_' + i));
+    });
+    parts.push(fieldValue('start_our'));
+    parts.push(fieldValue('start_opp'));
+    parts.push(fieldValue('first_server'));
+    return parts.join('|');
+  }
+
+  function readPersisted() {
+    try {
+      var raw = window.sessionStorage.getItem(STORE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function persistStore() {
+    try {
+      window.sessionStorage.setItem(STORE_KEY, JSON.stringify({
+        fp: fragmentFingerprint(),
+        clues: clueStore
+      }));
+    } catch (e) {
+      // sessionStorage 不可用时静默降级为当前页面内存保留
+    }
+  }
+
+  function ballNumberOf(tr) {
+    var b = tr.getAttribute('data-ball');
+    if (b === null || b === '') {
+      var firstCell = tr.firstElementChild;
+      b = firstCell ? firstCell.textContent.trim() : '';
+    }
+    return String(b);
+  }
+
+  // 把当前表格里所有行的最新修改收编进仓库（按球号）
+  function syncStoreFromDom() {
+    $all('tr', body).forEach(function (tr) {
+      var ball = ballNumberOf(tr);
+      if (!ball) return;
+      var winnerSel = tr.querySelector('select');
+      var serverInput = tr.querySelector('input');
+      clueStore[ball] = {
+        w: winnerSel ? String(winnerSel.value || '') : '',
+        s: serverInput ? String(serverInput.value || '').trim() : ''
+      };
+    });
+  }
+
+  function updatePlayerDatalist() {
+    if (!playerDatalist) return;
     var names = [];
     for (var i = 1; i <= 6; i++) {
-      var el = document.getElementById('actual_' + i);
-      if (el && el.value.trim()) names.push(el.value.trim());
+      var n = fieldValue('actual_' + i);
+      if (n && names.indexOf(n) === -1) names.push(n);
     }
-    return names;
-  }
-  function buildRows(count) {
-    var body = document.getElementById('rally-body');
-    var names = playerOptions();
-    var oldWinners = {}, oldServers = {};
-    body.querySelectorAll('tr').forEach(function (tr) {
-      var idx = tr.rowIndex;
-      oldWinners[idx] = tr.querySelector('select').value;
-      oldServers[idx] = tr.querySelector('input').value;
-    });
-    body.innerHTML = '';
-    for (var i = 1; i <= count; i++) {
-      var tr = document.createElement('tr');
-      var opts = ['', 'our', 'opp'].map(function (v) {
-        var label = v === '' ? '未知' : (v === 'our' ? '本队' : '对方');
-        var sel = oldWinners[i] === v ? ' selected' : '';
-        return '<option value="' + v + '"' + sel + '>' + label + '</option>';
-      }).join('');
-      var sv = oldServers[i] ? oldServers[i].replace(/"/g, '&quot;') : '';
-      tr.innerHTML =
-        '<td>' + i + '</td>' +
-        '<td><select name="winner_' + i + '">' + opts + '</select></td>' +
-        '<td><input type="text" list="player-list" name="server_' + i +
-          '" autocomplete="off" value="' + sv + '"></td>';
-      body.appendChild(tr);
-    }
-    document.getElementById('row_count').value = count;
-    var dl = document.getElementById('player-list');
-    dl.innerHTML = names.map(function (n) {
-      return '<option value="' + n.replace(/"/g, '&quot;') + '">';
+    playerDatalist.innerHTML = names.map(function (n) {
+      return '<option value="' + escapeHtml(n) + '"></option>';
     }).join('');
   }
-  document.getElementById('regen-btn').addEventListener('click', function () {
-    var so = intVal('start_our'), sp = intVal('start_opp');
-    var eo = intVal('end_our'), ep = intVal('end_opp');
+
+  // 按当前比分差重建回合行；仓库中按原球号保存的线索一律回填
+  function buildRows(count) {
+    count = Math.max(0, Math.min(MAX_ROWS, count | 0));
+    syncStoreFromDom(); // 重建前先保留范围内各球的新修改
+    body.innerHTML = '';
+    for (var i = 1; i <= count; i++) {
+      var key = String(i);
+      var saved = clueStore[key] || { w: '', s: '' };
+      var tr = document.createElement('tr');
+      tr.setAttribute('data-ball', key);
+      var optionPairs = [['', '未知'], ['our', '本队'], ['opp', '对方']];
+      var optionsHtml = optionPairs.map(function (pair) {
+        var v = pair[0], label = pair[1];
+        var selected = (String(saved.w || '') === v) ? ' selected' : '';
+        return '<option value="' + v + '"' + selected + '>' + label + '</option>';
+      }).join('');
+      tr.innerHTML =
+        '<td>' + i + '</td>' +
+        '<td><select name="winner_' + i + '">' + optionsHtml + '</select></td>' +
+        '<td><input type="text" list="player-list" name="server_' + i +
+          '" autocomplete="off" value="' + escapeHtml(saved.s || '') + '"></td>';
+      body.appendChild(tr);
+    }
+    rowCountInput.value = String(count);
+    updatePlayerDatalist();
+    persistStore();
+    refreshConclusionState();
+  }
+
+  /* ---------------- 录入快照与结论收起/恢复 ---------------- */
+  function currentSnapshot() {
+    return {
+      expected_order: [1, 2, 3, 4, 5, 6].map(function (i) {
+        return fieldValue('expected_' + i);
+      }),
+      actual_order: [1, 2, 3, 4, 5, 6].map(function (i) {
+        return fieldValue('actual_' + i);
+      }),
+      start_our: toIntOrNull(fieldValue('start_our')),
+      start_opp: toIntOrNull(fieldValue('start_opp')),
+      end_our: toIntOrNull(fieldValue('end_our')),
+      end_opp: toIntOrNull(fieldValue('end_opp')),
+      first_server: fieldValue('first_server'),
+      rallies: $all('tr', body).map(function (tr) {
+        var winnerSel = tr.querySelector('select');
+        var serverInput = tr.querySelector('input');
+        return {
+          winner: winnerSel ? String(winnerSel.value || '') : '',
+          server: serverInput ? String(serverInput.value || '').trim() : ''
+        };
+      }),
+      stoppage_server: fieldValue('stoppage_server')
+    };
+  }
+
+  // 键排序的规范化 JSON，保证键序差异不影响“同一录入”判定
+  function canonical(value) {
+    if (value === null || typeof value !== 'object') return JSON.stringify(value);
+    if (Array.isArray(value)) {
+      return '[' + value.map(canonical).join(',') + ']';
+    }
+    return '{' + Object.keys(value).sort().map(function (k) {
+      return JSON.stringify(k) + ':' + canonical(value[k]);
+    }).join(',') + '}';
+  }
+
+  var lastSnapshot = null;
+  if (snapshotNode) {
+    try {
+      lastSnapshot = JSON.parse(snapshotNode.textContent || 'null');
+    } catch (e) {
+      lastSnapshot = null;
+    }
+  }
+
+  function refreshConclusionState() {
+    if (!resultPanel) return;
+    if (!lastSnapshot) {
+      // 首次 GET 进入：尚无提交结论
+      resultPanel.hidden = false;
+      if (staleNotice) staleNotice.hidden = true;
+      return;
+    }
+    var same = canonical(currentSnapshot()) === canonical(lastSnapshot);
+    resultPanel.hidden = !same;
+    if (staleNotice) staleNotice.hidden = same;
+  }
+
+  /* ---------------- 初始化：恢复持久化线索并与服务端回填合并 ---------------- */
+  var persisted = readPersisted();
+  if (persisted && persisted.fp === fragmentFingerprint() &&
+      persisted.clues && typeof persisted.clues === 'object') {
+    clueStore = persisted.clues;
+  }
+  // POST 刷新后服务端按最近一次提交回填了当前范围各行；这些值对当前球号最权威，
+  // 覆盖仓库中同球号条目；范围外（被移出表格）的球号仍保留在仓库里。
+  syncStoreFromDom();
+  Object.keys(clueStore).forEach(function (k) {
+    var c = clueStore[k];
+    if (!c || typeof c !== 'object') {
+      clueStore[k] = { w: '', s: '' };
+    } else {
+      c.w = String(c.w || '');
+      c.s = String(c.s || '');
+    }
+  });
+  persistStore();
+  updatePlayerDatalist();
+  refreshConclusionState();
+
+  /* ---------------- 事件绑定 ---------------- */
+  regenBtn.addEventListener('click', function () {
+    var so = scoreInt('start_our');
+    var sp = scoreInt('start_opp');
+    var eo = scoreInt('end_our');
+    var ep = scoreInt('end_opp');
     if ([so, sp, eo, ep].some(function (v) { return v === null; })) {
       alert('请先完整填写起始与截止比分。');
       return;
     }
     var n = (eo - so) + (ep - sp);
-    if (n < 0) { alert('截止比分不能低于起始比分。'); return; }
-    if (n > 40) { alert('片段最多 40 个已记分回合。'); return; }
+    if (n < 0) {
+      alert('截止比分不能低于起始比分。');
+      return;
+    }
+    if (n > MAX_ROWS) {
+      alert('片段最多 40 个已记分回合。');
+      return;
+    }
     buildRows(n);
   });
-  document.getElementById('main-form').addEventListener('submit', function (e) {
-    var so = intVal('start_our'), sp = intVal('start_opp');
-    var eo = intVal('end_our'), ep = intVal('end_opp');
+
+  form.addEventListener('input', function (e) {
+    var t = e.target;
+    if (t && t.closest && t.closest('#rally-body')) {
+      syncStoreFromDom();
+      persistStore();
+    } else {
+      updatePlayerDatalist();
+      persistStore();
+    }
+    refreshConclusionState();
+  });
+
+  form.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t && t.closest && t.closest('#rally-body')) {
+      syncStoreFromDom();
+      persistStore();
+    }
+    refreshConclusionState();
+  });
+
+  form.addEventListener('submit', function (e) {
+    var so = scoreInt('start_our');
+    var sp = scoreInt('start_opp');
+    var eo = scoreInt('end_our');
+    var ep = scoreInt('end_opp');
     if ([so, sp, eo, ep].some(function (v) { return v === null; })) {
-      e.preventDefault(); alert('请先完整填写起始与截止比分。'); return;
+      e.preventDefault();
+      alert('请先完整填写起始与截止比分。');
+      return;
     }
     var n = (eo - so) + (ep - sp);
-    var body = document.getElementById('rally-body');
-    if (body.querySelectorAll('tr').length !== n) {
+    var rowCount = body.querySelectorAll('tr').length;
+    if (rowCount !== n) {
       e.preventDefault();
-      alert('逐球行数（' + body.querySelectorAll('tr').length +
-        '）与比分差（' + n + '）不一致，请先点“按比分生成回合行”。');
+      alert('逐球行数（' + rowCount + '）与比分差（' + n +
+        '）不一致，请先点“按比分生成回合行”。');
+      return;
     }
+    // 提交前把当前线索全部收编并持久化，保证 POST 刷新后范围外球号仍可补回
+    syncStoreFromDom();
+    persistStore();
   });
+
+  // 便于自动化核对/调试
+  window.__volleyCheck = {
+    getClues: function () {
+      var out = {};
+      Object.keys(clueStore).sort(function (a, b) { return Number(a) - Number(b); })
+        .forEach(function (k) { out[k] = { w: clueStore[k].w, s: clueStore[k].s }; });
+      return out;
+    },
+    currentSnapshot: currentSnapshot,
+    lastSnapshot: function () { return lastSnapshot; },
+    buildRows: buildRows,
+    refresh: refreshConclusionState
+  };
 })();
 </script>
 </body>
